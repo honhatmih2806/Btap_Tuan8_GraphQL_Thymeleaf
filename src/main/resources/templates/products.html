@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Product CRUD &amp; Pagination - GraphQL AJAX</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body class="bg-light">
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-sm">
+    <div class="container">
+        <a class="navbar-brand fw-bold" href="/">HCMUTE Week 8 - GraphQL</a>
+        <div class="navbar-nav ms-auto">
+            <a class="nav-link" href="/">Home</a>
+            <a class="nav-link" href="/admin/categories">CRUD Category</a>
+            <a class="nav-link active" href="/admin/products">CRUD Product</a>
+            <a class="nav-link" href="/graphiql" target="_blank">GraphiQL</a>
+        </div>
+    </div>
+</nav>
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h2 class="mb-0">Quan ly Product (GraphQL + AJAX + Phan trang)</h2>
+        <button class="btn btn-success" onclick="openCreateModal()">+ Them Product</button>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body d-flex gap-2">
+            <input type="text" id="searchKeyword" class="form-control" placeholder="Tim kiem ten Product...">
+            <button class="btn btn-outline-primary" onclick="loadProducts(0)">Tim kiem</button>
+            <button class="btn btn-outline-secondary" onclick="$('#searchKeyword').val(''); loadProducts(0);">Reset</button>
+        </div>
+    </div>
+
+    <div id="alertBox"></div>
+
+    <div class="card shadow-sm">
+        <div class="card-body table-responsive">
+            <table class="table table-hover align-middle">
+                <thead class="table-light">
+                <tr>
+                    <th>ID</th>
+                    <th>Anh</th>
+                    <th>Tieu de</th>
+                    <th>Category</th>
+                    <th>Gia</th>
+                    <th>So luong</th>
+                    <th class="text-end">Thao tac</th>
+                </tr>
+                </thead>
+                <tbody id="productTableBody"></tbody>
+            </table>
+            <nav>
+                <ul class="pagination justify-content-center mb-0" id="pagination"></ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+<!-- Modal -->
+<div class="modal fade" id="productModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTitle">Them Product</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="productId">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Ten Product *</label>
+                        <input type="text" id="productTitle" class="form-control">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Category *</label>
+                        <select id="productCategory" class="form-select"></select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Gia *</label>
+                        <input type="number" id="productPrice" class="form-control" min="0" value="0">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">So luong *</label>
+                        <input type="number" id="productQuantity" class="form-control" min="0" value="1">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">Image URL</label>
+                        <input type="text" id="productImages" class="form-control">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">Mo ta</label>
+                        <textarea id="productDescription" class="form-control" rows="3"></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Dong</button>
+                <button type="button" class="btn btn-success" onclick="saveProduct()">Luu</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const modal = new bootstrap.Modal(document.getElementById('productModal'));
+    let currentPage = 0;
+    const pageSize = 5;
+
+    function graphqlRequest(query, variables = {}) {
+        return $.ajax({
+            url: '/graphql',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ query: query, variables: variables })
+        });
+    }
+
+    function showAlert(msg, type = 'success') {
+        $('#alertBox').html(`<div class="alert alert-${type} alert-dismissible fade show">${msg}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>`);
+    }
+
+    function loadCategoryOptions() {
+        graphqlRequest(`query { allCategories { id name } }`).done(res => {
+            const cats = res.data?.allCategories || [];
+            $('#productCategory').html(cats.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join(''));
+        });
+    }
+
+    function loadProducts(page = 0) {
+        currentPage = page;
+        const keyword = $('#searchKeyword').val().trim();
+        const query = `
+            query($keyword: String, $page: Int, $size: Int) {
+                products(keyword: $keyword, page: $page, size: $size) {
+                    content { id title price quantity images category { id name } }
+                    totalPages totalElements currentPage
+                }
+            }
+        `;
+        graphqlRequest(query, { keyword: keyword || null, page: page, size: pageSize }).done(res => {
+            const pageData = res.data?.products;
+            const rows = (pageData?.content || []).map(p => `
+                <tr>
+                    <td>${p.id}</td>
+                    <td><img src="${p.images || 'https://via.placeholder.com/50'}" width="50" height="50" class="rounded object-fit-cover"></td>
+                    <td class="fw-semibold">${escapeHtml(p.title)}</td>
+                    <td><span class="badge bg-info text-dark">${escapeHtml(p.category ? p.category.name : '')}</span></td>
+                    <td>${Number(p.price).toLocaleString('vi-VN')} d</td>
+                    <td>${p.quantity}</td>
+                    <td class="text-end">
+                        <button class="btn btn-sm btn-warning me-1" onclick="openEditModal(${p.id})">Sua</button>
+                        <button class="btn btn-sm btn-danger" onclick="deleteProduct(${p.id})">Xoa</button>
+                    </td>
+                </tr>
+            `).join('');
+            $('#productTableBody').html(rows || '<tr><td colspan="7" class="text-center text-muted">Khong co du lieu</td></tr>');
+            renderPagination(pageData?.totalPages || 0, pageData?.currentPage || 0);
+        });
+    }
+
+    function renderPagination(totalPages, activePage) {
+        let html = '';
+        for (let i = 0; i < totalPages; i++) {
+            html += `<li class="page-item ${i === activePage ? 'active' : ''}">
+                        <a class="page-link" href="#" onclick="event.preventDefault(); loadProducts(${i});">${i + 1}</a>
+                     </li>`;
+        }
+        $('#pagination').html(html);
+    }
+
+    function openCreateModal() {
+        $('#productId').val('');
+        $('#productTitle').val('');
+        $('#productPrice').val(0);
+        $('#productQuantity').val(1);
+        $('#productImages').val('');
+        $('#productDescription').val('');
+        $('#modalTitle').text('Them Product');
+        modal.show();
+    }
+
+    function openEditModal(id) {
+        const query = `query($id: ID!) { productById(id: $id) { id title price quantity images description category { id } } }`;
+        graphqlRequest(query, { id: id }).done(res => {
+            const p = res.data?.productById;
+            if (!p) return;
+            $('#productId').val(p.id);
+            $('#productTitle').val(p.title);
+            $('#productPrice').val(p.price);
+            $('#productQuantity').val(p.quantity);
+            $('#productImages').val(p.images || '');
+            $('#productDescription').val(p.description || '');
+            if (p.category) $('#productCategory').val(p.category.id);
+            $('#modalTitle').text('Cap nhat Product #' + p.id);
+            modal.show();
+        });
+    }
+
+    function saveProduct() {
+        const id = $('#productId').val();
+        const input = {
+            title: $('#productTitle').val().trim(),
+            categoryId: $('#productCategory').val(),
+            price: Number($('#productPrice').val()),
+            quantity: Number($('#productQuantity').val()),
+            images: $('#productImages').val().trim(),
+            description: $('#productDescription').val().trim()
+        };
+        if (!input.title || !input.categoryId) {
+            alert('Vui long nhap ten Product va chon Category!');
+            return;
+        }
+        const mutation = id
+            ? `mutation($id: ID!, $input: ProductInput!) { updateProduct(id: $id, input: $input) { id title } }`
+            : `mutation($input: ProductInput!) { createProduct(input: $input) { id title } }`;
+        const vars = id ? { id: id, input: input } : { input: input };
+
+        graphqlRequest(mutation, vars).done(res => {
+            if (res.errors) {
+                showAlert(res.errors[0].message, 'danger');
+                return;
+            }
+            modal.hide();
+            showAlert(id ? 'Cap nhat Product thanh cong!' : 'Them Product thanh cong!');
+            loadProducts(currentPage);
+        });
+    }
+
+    function deleteProduct(id) {
+        if (!confirm('Ban co chac muon xoa Product #' + id + '?')) return;
+        const mutation = `mutation($id: ID!) { deleteProduct(id: $id) }`;
+        graphqlRequest(mutation, { id: id }).done(res => {
+            if (res.data?.deleteProduct) {
+                showAlert('Xoa Product thanh cong!');
+                loadProducts(currentPage);
+            } else {
+                showAlert('Khong the xoa Product!', 'danger');
+            }
+        });
+    }
+
+    function escapeHtml(text) {
+        return $('<div>').text(text || '').html();
+    }
+
+    $(document).ready(() => {
+        loadCategoryOptions();
+        loadProducts(0);
+    });
+</script>
+</body>
+</html>

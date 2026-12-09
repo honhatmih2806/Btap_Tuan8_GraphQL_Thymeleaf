@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Category CRUD &amp; Pagination - GraphQL AJAX</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body class="bg-light">
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-sm">
+    <div class="container">
+        <a class="navbar-brand fw-bold" href="/">HCMUTE Week 8 - GraphQL</a>
+        <div class="navbar-nav ms-auto">
+            <a class="nav-link" href="/">Home</a>
+            <a class="nav-link active" href="/admin/categories">CRUD Category</a>
+            <a class="nav-link" href="/admin/products">CRUD Product</a>
+            <a class="nav-link" href="/graphiql" target="_blank">GraphiQL</a>
+        </div>
+    </div>
+</nav>
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h2 class="mb-0">Quan ly Category (GraphQL + AJAX + Phan trang)</h2>
+        <button class="btn btn-primary" onclick="openCreateModal()">+ Them Category</button>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body d-flex gap-2">
+            <input type="text" id="searchKeyword" class="form-control" placeholder="Tim kiem ten Category...">
+            <button class="btn btn-outline-primary" onclick="loadCategories(0)">Tim kiem</button>
+            <button class="btn btn-outline-secondary" onclick="$('#searchKeyword').val(''); loadCategories(0);">Reset</button>
+        </div>
+    </div>
+
+    <div id="alertBox"></div>
+
+    <div class="card shadow-sm">
+        <div class="card-body table-responsive">
+            <table class="table table-hover align-middle">
+                <thead class="table-light">
+                <tr>
+                    <th>ID</th>
+                    <th>Anh</th>
+                    <th>Ten Category</th>
+                    <th class="text-end">Thao tac</th>
+                </tr>
+                </thead>
+                <tbody id="categoryTableBody"></tbody>
+            </table>
+            <nav>
+                <ul class="pagination justify-content-center mb-0" id="pagination"></ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+<!-- Modal -->
+<div class="modal fade" id="categoryModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTitle">Them Category</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="categoryId">
+                <div class="mb-3">
+                    <label class="form-label">Ten Category *</label>
+                    <input type="text" id="categoryName" class="form-control">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Image URL</label>
+                    <input type="text" id="categoryImages" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Dong</button>
+                <button type="button" class="btn btn-primary" onclick="saveCategory()">Luu</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const modal = new bootstrap.Modal(document.getElementById('categoryModal'));
+    let currentPage = 0;
+    const pageSize = 5;
+
+    function graphqlRequest(query, variables = {}) {
+        return $.ajax({
+            url: '/graphql',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ query: query, variables: variables })
+        });
+    }
+
+    function showAlert(msg, type = 'success') {
+        $('#alertBox').html(`<div class="alert alert-${type} alert-dismissible fade show">${msg}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>`);
+    }
+
+    function loadCategories(page = 0) {
+        currentPage = page;
+        const keyword = $('#searchKeyword').val().trim();
+        const query = `
+            query($keyword: String, $page: Int, $size: Int) {
+                categories(keyword: $keyword, page: $page, size: $size) {
+                    content { id name images }
+                    totalPages totalElements currentPage
+                }
+            }
+        `;
+        graphqlRequest(query, { keyword: keyword || null, page: page, size: pageSize }).done(res => {
+            const pageData = res.data?.categories;
+            const rows = (pageData?.content || []).map(c => `
+                <tr>
+                    <td>${c.id}</td>
+                    <td><img src="${c.images || 'https://via.placeholder.com/40'}" width="40" height="40" class="rounded"></td>
+                    <td class="fw-semibold">${escapeHtml(c.name)}</td>
+                    <td class="text-end">
+                        <button class="btn btn-sm btn-warning me-1" onclick="openEditModal(${c.id})">Sua</button>
+                        <button class="btn btn-sm btn-danger" onclick="deleteCategory(${c.id})">Xoa</button>
+                    </td>
+                </tr>
+            `).join('');
+            $('#categoryTableBody').html(rows || '<tr><td colspan="4" class="text-center text-muted">Khong co du lieu</td></tr>');
+            renderPagination(pageData?.totalPages || 0, pageData?.currentPage || 0);
+        });
+    }
+
+    function renderPagination(totalPages, activePage) {
+        let html = '';
+        for (let i = 0; i < totalPages; i++) {
+            html += `<li class="page-item ${i === activePage ? 'active' : ''}">
+                        <a class="page-link" href="#" onclick="event.preventDefault(); loadCategories(${i});">${i + 1}</a>
+                     </li>`;
+        }
+        $('#pagination').html(html);
+    }
+
+    function openCreateModal() {
+        $('#categoryId').val('');
+        $('#categoryName').val('');
+        $('#categoryImages').val('');
+        $('#modalTitle').text('Them Category');
+        modal.show();
+    }
+
+    function openEditModal(id) {
+        const query = `query($id: ID!) { categoryById(id: $id) { id name images } }`;
+        graphqlRequest(query, { id: id }).done(res => {
+            const c = res.data?.categoryById;
+            if (!c) return;
+            $('#categoryId').val(c.id);
+            $('#categoryName').val(c.name);
+            $('#categoryImages').val(c.images || '');
+            $('#modalTitle').text('Cap nhat Category #' + c.id);
+            modal.show();
+        });
+    }
+
+    function saveCategory() {
+        const id = $('#categoryId').val();
+        const input = {
+            name: $('#categoryName').val().trim(),
+            images: $('#categoryImages').val().trim()
+        };
+        if (!input.name) {
+            alert('Vui long nhap ten Category!');
+            return;
+        }
+        const mutation = id
+            ? `mutation($id: ID!, $input: CategoryInput!) { updateCategory(id: $id, input: $input) { id name } }`
+            : `mutation($input: CategoryInput!) { createCategory(input: $input) { id name } }`;
+        const vars = id ? { id: id, input: input } : { input: input };
+
+        graphqlRequest(mutation, vars).done(res => {
+            if (res.errors) {
+                showAlert(res.errors[0].message, 'danger');
+                return;
+            }
+            modal.hide();
+            showAlert(id ? 'Cap nhat Category thanh cong!' : 'Them Category thanh cong!');
+            loadCategories(currentPage);
+        });
+    }
+
+    function deleteCategory(id) {
+        if (!confirm('Ban co chac muon xoa Category #' + id + '?')) return;
+        const mutation = `mutation($id: ID!) { deleteCategory(id: $id) }`;
+        graphqlRequest(mutation, { id: id }).done(res => {
+            if (res.data?.deleteCategory) {
+                showAlert('Xoa Category thanh cong!');
+                loadCategories(currentPage);
+            } else {
+                showAlert('Khong the xoa Category!', 'danger');
+            }
+        });
+    }
+
+    function escapeHtml(text) {
+        return $('<div>').text(text || '').html();
+    }
+
+    $(document).ready(() => loadCategories(0));
+</script>
+</body>
+</html>
